@@ -1,0 +1,18 @@
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - npm ci --force  # Use --force to handle optional dependency issues
+        - rm -rf node_modules package-lock.json  # Clean existing dependencies
+        - npm install  # Reinstall dependencies
+    build:
+      commands:
+        - npm run build  # Runs `vite build`
+  artifacts:
+    baseDirectory: dist  # Vite's default output directory
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - node_modules/**/*

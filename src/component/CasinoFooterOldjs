@@ -1,0 +1,210 @@
+import React, { useEffect, useState } from "react";
+import { useQuery } from "react-query";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { getCasinoGamesList } from "../helpers/casino";
+import { decodedTokenData, signout } from "../helpers/auth";
+import { useCookies } from "react-cookie";
+import {
+  getMostPopularIntCasinoGamesList,
+  getSingleGameLaunchUrl,
+} from "../helpers/intcasino";
+import ErrorPopup from "../PopUps/ErrorPopup";
+import IntCasinoInfoPopup from "../PopUps/IntCasinoInfoPopup";
+import useWhiteListData from "../hook/useWhiteListData";
+import SkeletonLoader2 from "../loaders/SkeletonLoader2";
+
+const CasinoFooterList = () => {
+  const [cookies, setCookie, removeCookie] = useCookies(["user"]);
+  const navigate = useNavigate();
+
+  // Decode token safely
+  const { userId } = cookies.user ? decodedTokenData(cookies) || {} : {};
+
+  // website settings
+  const { baseUrl, whiteListData, isLoading, error } = useWhiteListData();
+
+  // Fetch our casino games list
+  const {
+    isLoading: isLoadingCasino,
+    data: dataCasino,
+    refetch: isrefetchCasino,
+  } = useQuery(
+    ["casinogames", JSON.stringify(cookies)],
+    () => getCasinoGamesList(cookies),
+    {
+      refetchOnWindowFocus: false,
+      refetchIntervalInBackground: false,
+      keepPreviousData: true, // Keeps previous data while fetching new data
+    },
+    {
+      onError: (error) => {
+        if (
+          error?.message === "Token has expired" ||
+          error?.message === "Invalid token"
+        ) {
+          signout(removeCookie, () => {
+            navigate("/sign-in");
+          });
+        } else {
+          console.error("Casino games fetch error:", error);
+          ErrorPopup("Failed to load casino games", 3000);
+        }
+      },
+    }
+  );
+
+  // Fetch int-casino games list -------------------------------->>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  const {
+    isLoading: isLoadingMostPopularIntCasino,
+    data: dataMostPopularIntCasino,
+    refetch: refetchMostPopularIntCasino,
+  } = useQuery(
+    [
+      "mostpopularintcasino",
+      {
+        cookies: JSON.stringify(cookies),
+      },
+    ],
+    () => getMostPopularIntCasinoGamesList(cookies, 50),
+    {
+      enabled:
+        !!whiteListData?.whiteListData?.isDomainWhiteListedForIntCasinoGames,
+      keepPreviousData: true, // Keeps previous data while fetching new data
+      refetchOnWindowFocus: false,
+      refetchIntervalInBackground: false,
+      retry: 3,
+      retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 30000),
+      onError: (error) => {
+        if (
+          error?.message === "Token has expired" ||
+          error?.message === "Invalid token"
+        ) {
+          signout(removeCookie, () => {
+            navigate("/sign-in");
+          });
+        } else {
+          console.error("Int casino games fetch error:", error);
+          ErrorPopup("Failed to load international casino games", 3000);
+        }
+      },
+    }
+  );
+
+  // Handle token expiration or invalid token
+  useEffect(() => {
+    if (
+      dataCasino?.error === "Token has expired" ||
+      dataCasino?.error === "Invalid token"
+    ) {
+      signout(userId, removeCookie, () => {
+        navigate("/sign-in");
+      });
+    }
+  }, [dataCasino, removeCookie, navigate]);
+
+  // Handle Int-Casino Game Click
+  const handleIntCasinoGameClick = async (e, gameId, category) => {
+    e.preventDefault(); // Prevent the default link behavior
+
+    if (!gameId) return;
+
+    // Detect if the user is on mobile or desktop using screen width
+    const userScreenType = window.innerWidth <= 768 ? "mobile" : "desktop";
+
+    try {
+      const proceed = await IntCasinoInfoPopup("(₹ 1 = 1 Point)");
+
+      if (!proceed) return; // Stop if the popup was closed
+
+      const data = await getSingleGameLaunchUrl(
+        cookies,
+        gameId,
+        userScreenType
+      );
+
+      if (data?.success) {
+        // ✅ Programmatic navigation with state
+        navigate(
+          `/int-casino-game/${gameId}?url=${encodeURIComponent(
+            data.gameLaunchUrl
+          )}`
+        );
+      } else if (data?.success == false) {
+        ErrorPopup(data?.message || data?.error, 3000);
+      } else {
+        ErrorPopup("Unable To Open This Game !!! Contact ID Provider", 3000);
+      }
+    } catch (error) {
+      ErrorPopup(error.message, 3000);
+    }
+  };
+
+  return (
+    <div className="w-full h-fit grid grid-cols-4 md:grid-cols-7 px-1 gap-2 md:gap-4 pb-2 my-4 md:my-8">
+      <>
+        {/* LOADING STATE */}
+        {(isLoading || isLoadingCasino) &&
+          [1, 2, 3, 4, 5, 6, 7, 8].map((_, index) => (
+            <div
+              key={index} // Use a unique key for each item
+              className="item w-full h-28 md:h-fit bg-cover bg-no-repeat bg-center relative"
+            >
+              <SkeletonLoader2 />
+            </div>
+          ))}
+
+        {/* OUR CASINO GAMES LIST */}
+        {dataCasino?.casinoGames?.map((item, index) => (
+          <div
+            key={item?.casinogame?.slug || index}
+            className="item w-full h-28 md:h-fit bg-cover bg-no-repeat bg-center relative"
+          >
+            <Link
+              to={`/casino-game/${item?.casinogame?.slug}`}
+              state={{
+                item: item?.casinogame,
+              }}
+            >
+              <img
+                src={item?.casinogame?.gameIcon}
+                alt={"our-casino"}
+                className={`w-full h-full object-cover rounded-b-lg shadow-[0_25px_30px_-15px_rgba(0,0,0,1.99)]`}
+                loading="lazy"
+              />
+            </Link>
+
+            <div className="bg-gradient-to-b from-primaryBackground to-secondaryBackground absolute bottom-0 w-full flex items-end rounded-b-lg">
+              <h1 className="font-extrabold tracking-tight text-[10px] md:text-sm uppercase text-white text-center w-full px-2 py-1">
+                {item?.casinogame?.gameName}
+              </h1>
+            </div>
+          </div>
+        ))}
+
+        {/* MOST POPULAR INT-CASINO GAMES LIST */}
+        {dataMostPopularIntCasino?.gameList?.map((item, index) => (
+          <div
+            key={item.id || index}
+            className="item w-full h-28 md:h-fit bg-cover bg-no-repeat bg-center relative"
+          >
+            <a href="#" onClick={(e) => handleIntCasinoGameClick(e, item.id)}>
+              <img
+                src={`https://client.qtlauncher.com/images/?id=${item?.id}_en_US&type=logo-square`}
+                alt="Int. Casino"
+                className={`w-full h-full object-cover rounded-b-lg shadow-[0_25px_30px_-15px_rgba(0,0,0,1.99)]`}
+                loading="eager"
+              />
+            </a>
+            <div className="bg-gradient-to-b from-primaryBackground to-secondaryBackground absolute bottom-0 w-full flex items-end rounded-b-lg">
+              <h1 className="font-extrabold tracking-tight text-[10px] md:text-sm uppercase text-white text-center w-full px-2 py-1">
+                {item?.id}
+              </h1>
+            </div>
+          </div>
+        ))}
+      </>
+    </div>
+  );
+};
+
+export default CasinoFooterList;
